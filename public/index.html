@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CinéTrack 2027</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --surface: #181b22;
+      --border: #2a2f3a;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #f5c518;
+      --accent-dark: #c9a10e;
+      --green: #22c55e;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); padding: 24px; line-height: 1.4; }
+    .container { max-width: 1100px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 24px; }
+    h1 span { color: var(--accent); }
+    .stats { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+    .stat-card { background: var(--surface); border: 1px solid var(--border); padding: 12px 18px; border-radius: 10px; min-width: 140px; cursor: pointer; }
+    .stat-card.active { border-color: var(--accent); }
+    .stat-card .num { font-size: 1.4rem; font-weight: 700; color: var(--accent); }
+    .stat-card .lbl { font-size: 0.85rem; color: var(--muted); }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
+    input, select, button, textarea {
+      background: var(--surface); color: var(--text); border: 1px solid var(--border);
+      padding: 10px 12px; border-radius: 8px; font-size: 0.95rem;
+    }
+    button { cursor: pointer; font-weight: 600; }
+    button.primary { background: var(--accent); color: #000; border-color: var(--accent); }
+    button.primary:hover { background: var(--accent-dark); }
+    button.danger { color: var(--danger); border-color: rgba(239,68,68,0.4); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 14px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+    .card.watched { border-color: rgba(34,197,94,0.45); opacity: 0.9; }
+    .card-top { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
+    .badge { font-size: 0.75rem; background: #232833; color: var(--accent); padding: 3px 8px; border-radius: 6px; font-weight: 600; }
+    .meta { font-size: 0.85rem; color: var(--muted); }
+    .stars { color: var(--accent); cursor: pointer; font-size: 1.1rem; user-select: none; }
+    .card-actions { display: flex; justify-content: space-between; align-items: center; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border); }
+    .search-box { background: var(--surface); border: 1px solid var(--border); padding: 16px; border-radius: 10px; margin-bottom: 20px; display: none; }
+    .search-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-top: 12px; }
+    .res-item { background: var(--bg); border: 1px solid var(--border); padding: 10px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>CinéTrack <span>2027</span></h1>
+        <p class="meta">Watchlist persistante • Backend Node.js + SQLite</p>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button class="primary" onclick="toggleSearch()">+ Ajouter via IMDb / OMDb</button>
+      </div>
+    </header>
+
+    <div id="omdbPanel" class="search-box">
+      <div style="display:flex; gap:8px;">
+        <input id="omdbQuery" type="text" placeholder="Rechercher un film sur IMDb (ex: Interstellar)..." style="flex:1;" />
+        <button class="primary" onclick="searchTmdb()">Rechercher</button>
+        <button onclick="toggleSearch()">Fermer</button>
+      </div>
+      <div id="omdbResults" class="search-results"></div>
+    </div>
+
+    <div class="stats" id="stats"></div>
+
+    <div class="toolbar">
+      <input id="filterText" type="text" placeholder="Filtrer par titre, réalisateur, genre..." oninput="render()" style="flex:1; min-width:200px;" />
+      <select id="filterStatus" onchange="render()">
+        <option value="all">Tous les statuts</option>
+        <option value="unwatched">À voir</option>
+        <option value="watched">Vus</option>
+      </select>
+    </div>
+
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <script>
+    let movies = [];
+    let selectedQuarter = 'ALL';
+
+    async function loadMovies() {
+      const res = await fetch('/api/movies');
+      movies = await res.json();
+      render();
+    }
+
+    function renderStats() {
+      const total = movies.length;
+      const watched = movies.filter(m => m.watched).length;
+      const quarters = ['ALL', 'T1', 'T2', 'T3', 'T4'];
+      const labels = { ALL: 'Total', T1: 'T1 Hiver', T2: 'T2 Printemps', T3: 'T3 Été', T4: 'T4 Automne' };
+
+      document.getElementById('stats').innerHTML = quarters.map(q => {
+        const list = q === 'ALL' ? movies : movies.filter(m => m.quarter === q);
+        const w = list.filter(m => m.watched).length;
+        return `
+          <div class="stat-card ${selectedQuarter === q ? 'active' : ''}" onclick="selectedQuarter='${q}'; render();">
+            <div class="num">${w} / ${list.length}</div>
+            <div class="lbl">${labels[q]}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function render() {
+      renderStats();
+      const q = document.getElementById('filterText').value.toLowerCase();
+      const status = document.getElementById('filterStatus').value;
+
+      const filtered = movies.filter(m => {
+        if (selectedQuarter !== 'ALL' && m.quarter !== selectedQuarter) return false;
+        if (status === 'watched' && !m.watched) return false;
+        if (status === 'unwatched' && m.watched) return false;
+        const hay = `${m.title} ${m.director || ''} ${m.genre || ''} ${m.year || ''}`.toLowerCase();
+        return hay.includes(q);
+      });
+
+      document.getElementById('grid').innerHTML = filtered.map(m => `
+        <div class="card ${m.watched ? 'watched' : ''}">
+          <div class="card-top">
+            <div>
+              <span class="badge">${m.week ? 'S' + m.week + ' • ' : ''}${m.quarter || 'T1'}</span>
+              <h3 style="margin-top:6px;">${m.title} ${m.year ? '(' + m.year + ')' : ''}</h3>
+            </div>
+            <input type="checkbox" ${m.watched ? 'checked' : ''} onchange="toggleWatched(${m.id}, this.checked)" title="Marquer comme vu" />
+          </div>
+          <div class="meta">${m.director || 'Réalisateur inconnu'} • ${m.genre || 'Genre non précisé'}</div>
+          <div class="stars">
+            ${[1,2,3,4,5].map(n => `<span onclick="setRating(${m.id}, ${n})">${n <= (m.rating || 0) ? '★' : '☆'}</span>`).join('')}
+          </div>
+          <div class="card-actions">
+            <span class="meta">${m.category || ''}</span>
+            <button class="danger" onclick="deleteMovie(${m.id})">Supprimer</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function toggleWatched(id, watched) {
+      const res = await fetch(`/api/movies/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ watched })
+      });
+      const updated = await res.json();
+      movies = movies.map(m => m.id === id ? updated : m);
+      render();
+    }
+
+    async function setRating(id, rating) {
+      const res = await fetch(`/api/movies/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rating })
+      });
+      const updated = await res.json();
+      movies = movies.map(m => m.id === id ? updated : m);
+      render();
+    }
+
+    async function deleteMovie(id) {
+      if (!confirm('Supprimer ce film de la base ?')) return;
+      await fetch(`/api/movies/${id}`, { method: 'DELETE' });
+      movies = movies.filter(m => m.id !== id);
+      render();
+    }
+
+    function toggleSearch() {
+      const el = document.getElementById('omdbPanel');
+      el.style.display = el.style.display === 'block' ? 'none' : 'block';
+    }
+
+    async function searchTmdb() {
+      const q = document.getElementById('omdbQuery').value.trim();
+      if (!q) return;
+      const box = document.getElementById('omdbResults');
+      box.innerHTML = '<div class="meta">Recherche sur TMDB...</div>';
+
+      const res = await fetch(`/api/tmdb/search?q=${encodeURIComponent(q)}`);
+      const data = await res.json();
+
+      if (data.error || !data.results || data.results.length === 0) {
+        box.innerHTML = `<div class="meta">${data.error || 'Aucun résultat trouvé sur TMDB.'}</div>`;
+        return;
+      }
+
+      box.innerHTML = data.results.slice(0, 8).map(item => {
+        const year = item.release_date ? item.release_date.slice(0, 4) : '—';
+        return `
+          <div class="res-item">
+            <div>
+              <div style="font-weight:600; font-size:0.9rem;">${item.title}</div>
+              <div class="meta">${year}</div>
+            </div>
+            <button class="primary" onclick="addFromTmdb(${item.id})">+</button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function addFromTmdb(tmdbId) {
+      const dRes = await fetch(`/api/tmdb/detail/${tmdbId}`);
+      const d = await dRes.json();
+
+      const year = d.release_date ? parseInt(d.release_date.slice(0, 4), 10) : null;
+      const directors = (d.credits?.crew || [])
+        .filter(p => p.job === 'Director')
+        .map(p => p.name)
+        .join(', ');
+      const genres = (d.genres || []).map(g => g.name).join(' / ');
+      const poster = d.poster_path ? `https://image.tmdb.org/t/p/w342${d.poster_path}` : '';
+      const nextWeek = Math.max(0, ...movies.map(m => m.week || 0)) + 1;
+
+      const res = await fetch('/api/movies', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          week: nextWeek,
+          quarter: nextWeek <= 13 ? 'T1' : nextWeek <= 26 ? 'T2' : nextWeek <= 39 ? 'T3' : 'T4',
+          title: d.title,
+          year,
+          director: directors,
+          genre: genres,
+          category: (year || 2000) >= 2016 ? 'Récent' : 'Classique moderne',
+          tmdb_id: String(d.id),
+          poster
+        })
+      });
+
+      const created = await res.json();
+      movies.push(created);
+      render();
+      toggleSearch();
+    }
+
+    loadMovies();
+  </script>
+</body>
+</html>
