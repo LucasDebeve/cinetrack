@@ -1,12 +1,12 @@
-FROM node:20-alpine
+FROM node:22-alpine
 
 WORKDIR /app
 
-# Dépendances nécessaires pour compiler better-sqlite3 si besoin sur alpine
-RUN apk add --no-cache python3 make g++
+# better-sqlite3 fournit un binaire précompilé pour alpine : pas besoin de compilateur
+RUN npm install -g pnpm@10.2.0
 
-COPY package*.json ./
-RUN npm ci --omit=dev
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --prod --frozen-lockfile
 
 COPY . .
 
